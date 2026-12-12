@@ -1,0 +1,6 @@
+id = "wang"
+name = "Wang"
+extensions = ["wang"]
+line-comment = "//"
+block-comment = ["/*", "*/"]
+indent = { tab-size = 4, insert-spaces = true }

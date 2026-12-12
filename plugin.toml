@@ -1,0 +1,18 @@
+id = "neko233-com.wang"
+name = "Wang"
+version = "@VERSION@"
+description = "Wang language support and full-document formatting with the Wang parser."
+authors = ["neko233-com"]
+homepage = "https://wang.neko233.com"
+license = "MIT"
+categories = ["languages", "linters"]
+engines.openidea = "^1.21"
+wasm = "plugin.wasm"
+activation = ["on-language:wang"]
+
+[[contributes.languages]]
+path = "languages/wang.toml"
+
+[[contributes.providers]]
+kinds = ["formatting", "definition", "document-highlights", "hover", "rename"]
+languages = ["wang"]

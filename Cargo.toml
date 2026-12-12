@@ -1,0 +1,20 @@
+[package]
+name = "wang-openidea"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Independent guest build; never add the plugin SDK to the compiler workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+openidea-plugin = { path = "../../target/openidea-sdk/sdk/rust/openidea-plugin" }
+wang-core = { path = "../../crates/wang-core" }
+
+[profile.release]
+lto = true
+opt-level = "s"
+strip = true

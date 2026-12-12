@@ -1,0 +1,10 @@
+/target/
+/dist/
+*.wasm
+*.oiplugin
+*.zip
+*.log
+.env*
+*.key
+*.pem
+.DS_Store
