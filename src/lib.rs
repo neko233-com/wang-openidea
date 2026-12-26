@@ -1,5 +1,6 @@
 use openidea_plugin::{
-    Error, Invocation, Location, Plugin, Position, Range, TextEdit,
+    Error, Invocation, Location, Plugin, Position, Range, Severity, TextEdit,
+    diagnostics::{Diagnostic, DiagnosticsProvider},
     hover::{Hover, HoverProvider},
     language_features::{Document, FormatOptions, LanguageFeatures},
     providers::{PrepareRename, Providers, RenameProvider},
@@ -10,7 +11,38 @@ use openidea_plugin::{
 use wang_core::{
     editor::{Index, highlights},
     formatter::{format_source, validate_syntax},
+    parser::parse_file,
+    source::{Severity as WangSeverity, SourceFile},
 };
+
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    for (offset, byte) in text.bytes().enumerate() {
+        if byte == b'\n' {
+            starts.push(offset + 1);
+        }
+    }
+    starts
+}
+
+fn position_at(text: &str, starts: &[usize], offset: usize) -> Position {
+    let mut offset = offset.min(text.len());
+    while offset > 0 && !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let line = starts.partition_point(|&start| start <= offset) - 1;
+    let col = text[starts[line]..offset].encode_utf16().count();
+    Position::new(line as u32, col as u32)
+}
+
+fn range_at(text: &str, starts: &[usize], start: u32, end: u32) -> Range {
+    let start = start as usize;
+    let end = (end as usize).max(start);
+    Range::new(
+        position_at(text, starts, start),
+        position_at(text, starts, end),
+    )
+}
 
 #[derive(Default)]
 struct Wang;
@@ -203,7 +235,54 @@ impl LanguageFeatures for Wang {
     }
 }
 
-register_plugin!(Wang, syntax, language_features, providers, hover, rename);
+impl DiagnosticsProvider for Wang {
+    fn diagnostics(&mut self, doc: &Document) -> Vec<Diagnostic> {
+        let starts = line_starts(&doc.text);
+        let is_script = doc.path.ends_with(".script.wang");
+        if is_script {
+            return validate_syntax(std::path::Path::new(&doc.path), &doc.text)
+                .err()
+                .map(|message| Diagnostic {
+                    range: Range::default(),
+                    severity: Severity::Error,
+                    message,
+                    code: Some("E_SYNTAX".into()),
+                    source: Some("wang".into()),
+                    unnecessary: false,
+                    deprecated: false,
+                    related: Vec::new(),
+                })
+                .into_iter()
+                .collect();
+        }
+        let file = SourceFile::new(&doc.path, doc.text.clone());
+        parse_file(file)
+            .1
+            .into_iter()
+            .map(|diagnostic| {
+                let (start, end) = diagnostic
+                    .span
+                    .map(|span| (span.start, span.end))
+                    .unwrap_or((0, 0));
+                Diagnostic {
+                    range: range_at(&doc.text, &starts, start, end),
+                    severity: match diagnostic.severity {
+                        WangSeverity::Error => Severity::Error,
+                        WangSeverity::Warning => Severity::Warning,
+                    },
+                    message: diagnostic.message,
+                    code: diagnostic.code.or_else(|| Some("E_SYNTAX".into())),
+                    source: Some("wang".into()),
+                    unnecessary: false,
+                    deprecated: false,
+                    related: Vec::new(),
+                }
+            })
+            .collect()
+    }
+}
+
+register_plugin!(Wang, syntax, language_features, providers, hover, rename, diagnostics);
 
 #[cfg(test)]
 mod tests {
@@ -223,6 +302,39 @@ mod tests {
         assert_eq!(Wang.document_highlights(&doc, at).len(), 2);
         assert_eq!(Wang.rename(&doc, at, "count").unwrap()[0].1.len(), 2);
         assert!(Wang.rename(&doc, at, "fn").is_err());
+    }
+
+    #[test]
+    fn reports_syntax_diagnostics_with_utf16_ranges() {
+        let doc = Document {
+            path: "/project/main.wang".into(),
+            text: "// 🐾\nfn main() {\n    let n = ;\n}".into(),
+            ..Default::default()
+        };
+        let diagnostics = Wang.diagnostics(&doc);
+        assert!(!diagnostics.is_empty());
+        let first = &diagnostics[0];
+        assert_eq!(first.source.as_deref(), Some("wang"));
+        assert_eq!(first.severity, Severity::Error);
+        assert_eq!(first.range.start.line, 2);
+        assert!(first.range.start.character <= 14);
+        assert!(first.range.end >= first.range.start);
+        assert!(first.code.as_deref().is_some_and(|code| code.starts_with("E_")));
+        assert!(diagnostics
+            .iter()
+            .all(|item| item.code.as_deref().is_some_and(|code| code.starts_with("E_"))));
+        let script = Document {
+            path: "/project/run.script.wang".into(),
+            text: "fn broken(".into(),
+            ..Default::default()
+        };
+        assert!(!Wang.diagnostics(&script).is_empty());
+        let clean = Document {
+            path: "/project/ok.wang".into(),
+            text: "fn main() {\n    Io.Println(\"ok\");\n}".into(),
+            ..Default::default()
+        };
+        assert!(Wang.diagnostics(&clean).is_empty());
     }
 
     #[test]

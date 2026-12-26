@@ -14,5 +14,5 @@ activation = ["on-language:wang"]
 path = "languages/wang.toml"
 
 [[contributes.providers]]
-kinds = ["formatting", "definition", "document-highlights", "hover", "rename"]
+kinds = ["formatting", "definition", "document-highlights", "hover", "rename", "diagnostics"]
 languages = ["wang"]
